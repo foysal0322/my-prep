@@ -1,0 +1,190 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --paper-bg: #faf8f4;
+    --paper-card: #ffffff;
+    --paper-recessed: #f3efe6;
+    --paper-border: #e7e1d5;
+    --ink-primary: #1c1917;
+    --ink-secondary: #57534e;
+    --ink-muted: #78716c;
+    --accent-teal: #0f766e;
+    --accent-amber-bg: #fffbeb;
+    --accent-amber-border: #f59e0b;
+  }
+
+  .dark {
+    --paper-bg: #111318;
+    --paper-card: #181c24;
+    --paper-recessed: #1f2430;
+    --paper-border: #2a303f;
+    --ink-primary: #f1efe9;
+    --ink-secondary: #b8b3a8;
+    --ink-muted: #8a867d;
+    --accent-teal: #2dd4bf;
+    --accent-amber-bg: rgba(245, 158, 11, 0.1);
+    --accent-amber-border: rgba(245, 158, 11, 0.45);
+  }
+
+  html {
+    font-family: "Noto Sans Bengali", "Inter", system-ui, -apple-system, sans-serif;
+    background-color: var(--paper-bg);
+    color: var(--ink-primary);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--paper-bg);
+    color: var(--ink-primary);
+    margin: 0;
+  }
+
+  code, pre, .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+/* Editorial utilities */
+.editorial-card {
+  background-color: var(--paper-card);
+  border: 1px solid var(--paper-border);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
+}
+
+.dark .editorial-card {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.editorial-recessed {
+  background-color: var(--paper-recessed);
+  border: 1px solid var(--paper-border);
+}
+
+.shortcut-box {
+  background-color: var(--accent-amber-bg);
+  border: 1px solid color-mix(in srgb, var(--accent-amber-border) 42%, transparent);
+}
+
+/* BCS Preparation Studio pedagogical callouts */
+.prep-mnemonic-box {
+  background-color: #f5f3ff;
+  border: 1px solid rgba(139, 92, 246, 0.34);
+}
+
+.dark .prep-mnemonic-box {
+  background-color: rgba(139, 92, 246, 0.11);
+  border: 1px solid rgba(167, 139, 250, 0.36);
+}
+
+.prep-trap-box {
+  background-color: #fff1f2;
+  border: 1px solid rgba(244, 63, 94, 0.34);
+}
+
+.dark .prep-trap-box {
+  background-color: rgba(244, 63, 94, 0.11);
+  border: 1px solid rgba(251, 113, 133, 0.36);
+}
+
+.prep-nctb-box {
+  background-color: #ecfdf5;
+  border: 1px solid rgba(16, 185, 129, 0.34);
+}
+
+.dark .prep-nctb-box {
+  background-color: rgba(16, 185, 129, 0.11);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+}
+
+/* Tactile 3D Flashcard flip deck */
+.flashcard-scene {
+  perspective: 1200px;
+}
+
+.flashcard-inner {
+  position: relative;
+  width: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flashcard-inner.is-flipped,
+.flashcard-inner[data-flipped="true"] {
+  transform: rotateY(180deg);
+}
+
+.flashcard-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flashcard-back {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flashcard-inner {
+    transition: none;
+    transform-style: flat;
+  }
+
+  .flashcard-inner.is-flipped,
+  .flashcard-inner[data-flipped="true"] {
+    transform: none;
+  }
+
+  .flashcard-back {
+    transform: none;
+  }
+
+  .flashcard-inner:not(.is-flipped):not([data-flipped="true"]) .flashcard-back {
+    display: none;
+  }
+
+  .flashcard-inner.is-flipped .flashcard-face:not(.flashcard-back),
+  .flashcard-inner[data-flipped="true"] .flashcard-face:not(.flashcard-back) {
+    display: none;
+  }
+}
+
+/* Mobile bottom sticky study thumb-bar clearance */
+.pb-mobile-study-bar {
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .pb-mobile-study-bar {
+    padding-bottom: 1.5rem;
+  }
+}
+
+/* KaTeX typography polish for Bengali+Math inline flow */
+.katex {
+  font-size: 1.04em;
+}
+.katex-display {
+  margin: 0.65rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.2rem;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 108, 0.3);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 113, 108, 0.55);
+}
