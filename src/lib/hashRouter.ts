@@ -7,6 +7,7 @@ export const VALID_STUDY_MODES: readonly StudyMode[] = [
   'practice',
   'exam',
   'analytics',
+  'map',
 ]
 
 export const VALID_PREP_TABS: readonly PrepTab[] = [
@@ -25,6 +26,7 @@ export const DEFAULT_PREP_ROUTE: PrepRouteState = {
 export interface ParsedAppHash {
   mode: StudyMode
   prepRoute: PrepRouteState
+  mapLayerId?: string | null
   hasExplicitHash: boolean
 }
 
@@ -58,6 +60,8 @@ export function arePrepRoutesEqual(a: PrepRouteState, b: PrepRouteState): boolea
  * - #prep/<subjectSlug>
  * - #prep/<subjectSlug>/<topicId>
  * - #prep/<subjectSlug>/<topicId>/<tab>
+ * - #map
+ * - #map/<layerId>
  * - #read | #practice | #exam | #analytics
  */
 export function parseAppHash(hash: string): ParsedAppHash {
@@ -66,6 +70,7 @@ export function parseAppHash(hash: string): ParsedAppHash {
     return {
       mode: 'read',
       prepRoute: { ...DEFAULT_PREP_ROUTE },
+      mapLayerId: null,
       hasExplicitHash: false,
     }
   }
@@ -80,7 +85,18 @@ export function parseAppHash(hash: string): ParsedAppHash {
     return {
       mode: 'read',
       prepRoute: { ...DEFAULT_PREP_ROUTE },
+      mapLayerId: null,
       hasExplicitHash: false,
+    }
+  }
+
+  if (head === 'map') {
+    const mapLayerId = segments[1] ?? null
+    return {
+      mode: 'map',
+      prepRoute: { ...DEFAULT_PREP_ROUTE },
+      mapLayerId,
+      hasExplicitHash: true,
     }
   }
 
@@ -88,6 +104,7 @@ export function parseAppHash(hash: string): ParsedAppHash {
     return {
       mode: head,
       prepRoute: { ...DEFAULT_PREP_ROUTE },
+      mapLayerId: null,
       hasExplicitHash: true,
     }
   }
@@ -104,11 +121,23 @@ export function parseAppHash(hash: string): ParsedAppHash {
       topicId,
       tab,
     },
+    mapLayerId: null,
     hasExplicitHash: true,
   }
 }
 
-export function buildAppHash(mode: StudyMode, prepRoute: PrepRouteState = DEFAULT_PREP_ROUTE): string {
+export function buildAppHash(
+  mode: StudyMode,
+  prepRoute: PrepRouteState = DEFAULT_PREP_ROUTE,
+  mapLayerId?: string | null
+): string {
+  if (mode === 'map') {
+    if (mapLayerId) {
+      return `#map/${encodeURIComponent(mapLayerId)}`
+    }
+    return '#map'
+  }
+
   if (mode !== 'prep') {
     return `#${mode}`
   }
@@ -137,14 +166,14 @@ let lastSyncedHash: string | null = null
 export function pushAppHash(
   mode: StudyMode,
   prepRoute: PrepRouteState = DEFAULT_PREP_ROUTE,
-  options?: { replace?: boolean }
+  options?: { replace?: boolean; mapLayerId?: string | null }
 ): boolean {
   if (typeof window === 'undefined') return false
 
-  const nextHash = buildAppHash(mode, prepRoute)
+  const nextHash = buildAppHash(mode, prepRoute, options?.mapLayerId)
   const currentParsed = parseAppHash(window.location.hash)
   const currentNormalized = currentParsed.hasExplicitHash
-    ? buildAppHash(currentParsed.mode, currentParsed.prepRoute)
+    ? buildAppHash(currentParsed.mode, currentParsed.prepRoute, currentParsed.mapLayerId)
     : ''
 
   if (window.location.hash === nextHash || currentNormalized === nextHash) {

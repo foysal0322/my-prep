@@ -4,6 +4,7 @@
 Scans:
   - public/data/*.json (excluding sync-manifest.json)
   - public/data/prep/*.json
+  - public/data/map/*.json
   - public/images/**
 
 Usage:
@@ -61,6 +62,13 @@ def collect_target_files(public_dir: Path) -> list[tuple[str, Path, str]]:
     prep_dir = data_dir / "prep"
     if prep_dir.is_dir():
         for p in sorted(prep_dir.iterdir()):
+            if p.is_file() and p.suffix.lower() == ".json":
+                rel = p.relative_to(public_dir).as_posix()
+                entries.append((rel, p, "json"))
+
+    map_dir = data_dir / "map"
+    if map_dir.is_dir():
+        for p in sorted(map_dir.iterdir()):
             if p.is_file() and p.suffix.lower() == ".json":
                 rel = p.relative_to(public_dir).as_posix()
                 entries.append((rel, p, "json"))

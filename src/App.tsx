@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { ArchiveMeta, BCSQuestion, FilterState, SortOrder, StudyMode } from './types/question'
 import type { PrepRouteState } from './types/prep'
+import type { MapLayerId } from './types/map'
 import { DEFAULT_FILTERS, countActiveFilters, filterAndSortQuestions } from './lib/filterEngine'
 import {
   DEFAULT_PREP_ROUTE,
@@ -31,6 +32,7 @@ import {
 import { onStorageWarning, persistStorageKey } from './lib/nativeStorage'
 import { readJsonContent } from './lib/offlineContentStore'
 import { clearPrepLoaderCache } from './lib/prepLoader'
+import { clearMapLoaderCache } from './lib/mapLoader'
 import {
   getSyncState,
   markPendingReload,
@@ -48,6 +50,7 @@ import { ExamSimulator } from './components/ExamSimulator'
 import { SyllabusAnalyticsView } from './components/SyllabusAnalyticsView'
 import { ClusterModal } from './components/ClusterModal'
 import { PreparationWorkspace } from './components/prep/PreparationWorkspace'
+import { BangladeshMapWorkspace } from './components/map/BangladeshMapWorkspace'
 
 const ARCHIVE_FILTERS_STORAGE_KEY = 'bcs_archive_filters_v1'
 
@@ -116,12 +119,14 @@ export default function App() {
       : {
           mode: 'read' as StudyMode,
           prepRoute: { ...DEFAULT_PREP_ROUTE },
+          mapLayerId: null as string | null,
           hasExplicitHash: false,
         }
   )
   const [initialArchiveState] = useState<SavedArchiveViewState>(() => loadSavedArchiveViewState())
   const [mode, setMode] = useState<StudyMode>(initialHash.mode)
   const [prepRoute, setPrepRoute] = useState<PrepRouteState>(initialHash.prepRoute)
+  const [mapLayerId, setMapLayerId] = useState<string | null>(initialHash.mapLayerId ?? null)
   const [filters, setFilters] = useState<FilterState>(initialArchiveState.filters)
   const [debouncedQuery, setDebouncedQuery] = useState<string>(initialArchiveState.filters.query)
   const [page, setPage] = useState<number>(initialArchiveState.page)
@@ -154,6 +159,18 @@ export default function App() {
   mobileFilterOpenRef.current = mobileFilterOpen
   const activeClusterIdRef = useRef<string | null>(activeClusterId)
   activeClusterIdRef.current = activeClusterId
+  const mapBackHandlerRef = useRef<(() => boolean) | null>(null)
+
+  const handleRegisterMapBack = useCallback((handler: (() => boolean) | null) => {
+    mapBackHandlerRef.current = handler
+  }, [])
+
+  const handleMapLayerChange = useCallback((layerId: MapLayerId) => {
+    setMapLayerId(layerId)
+    if (modeRef.current === 'map') {
+      pushAppHash('map', DEFAULT_PREP_ROUTE, { mapLayerId: layerId })
+    }
+  }, [])
 
   const showToast = useCallback((message: string, durationMs = 2200) => {
     setToastMessage(message)
@@ -193,6 +210,9 @@ export default function App() {
       setPrepRoute((prev) =>
         arePrepRoutesEqual(prev, parsed.prepRoute) ? prev : parsed.prepRoute
       )
+      if (parsed.mode === 'map') {
+        setMapLayerId(parsed.mapLayerId ?? null)
+      }
       setMobileFilterOpen(false)
     })
   }, [])
@@ -238,6 +258,7 @@ export default function App() {
   // Seamless hot-reload after background sync (never interrupts active Exam mode)
   const applyPendingContentUpdate = useCallback(async () => {
     clearPrepLoaderCache()
+    clearMapLoaderCache()
     const ok = await loadArchiveData({ silent: true })
     if (ok) {
       markPendingReload(false)
@@ -282,6 +303,10 @@ export default function App() {
 
       if (mobileFilterOpenRef.current) {
         setMobileFilterOpen(false)
+        return true
+      }
+
+      if (modeRef.current === 'map' && mapBackHandlerRef.current?.()) {
         return true
       }
 
@@ -336,6 +361,7 @@ export default function App() {
     try {
       await resetSyncCacheAndState()
       clearPrepLoaderCache()
+      clearMapLoaderCache()
       await loadArchiveData()
     } finally {
       setResettingCache(false)
@@ -408,10 +434,16 @@ export default function App() {
         window.scrollTo({ top: 0, behavior: 'smooth' })
         return
       }
+      if (nextMode === 'map') {
+        setMode('map')
+        pushAppHash('map', DEFAULT_PREP_ROUTE, { mapLayerId })
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        return
+      }
       setMode(nextMode)
       pushAppHash(nextMode)
     },
-    [mode, prepRoute]
+    [mode, prepRoute, mapLayerId]
   )
 
   const handleNavigatePrep = useCallback(
@@ -431,7 +463,7 @@ export default function App() {
   const handleFilterByTopic = useCallback((subjectSlug: string, topicId: string) => {
     setFilters((prev) => ({ ...prev, subjectSlug, topicId }))
     setMode((m) => {
-      const next = m === 'analytics' || m === 'prep' ? 'read' : m
+      const next = m === 'analytics' || m === 'prep' || m === 'map' ? 'read' : m
       if (next !== m) pushAppHash(next)
       return next
     })
@@ -445,7 +477,7 @@ export default function App() {
       serialPreset: 'all',
     }))
     setMode((m) => {
-      const next = m === 'analytics' || m === 'prep' ? 'read' : m
+      const next = m === 'analytics' || m === 'prep' || m === 'map' ? 'read' : m
       if (next !== m) pushAppHash(next)
       return next
     })
@@ -556,8 +588,8 @@ export default function App() {
       />
 
       <div className="mx-auto flex max-w-[1480px]">
-        {/* Desktop & Mobile Sidebar (hidden in Preparation & Analytics modes for full width) */}
-        {mode !== 'prep' && mode !== 'analytics' && (
+        {/* Desktop & Mobile Sidebar (hidden in Preparation, Analytics & Map modes for full width) */}
+        {mode !== 'prep' && mode !== 'analytics' && mode !== 'map' && (
           <>
             <FilterSidebar
               meta={meta}
@@ -585,7 +617,11 @@ export default function App() {
         )}
 
         {/* Main Content Workspace */}
-        <main className="flex-1 min-w-0 px-3 sm:px-6 py-5">
+        <main
+          className={`flex-1 min-w-0 ${
+            mode === 'map' ? 'px-2.5 sm:px-5 py-3 sm:py-4' : 'px-3 sm:px-6 py-5'
+          }`}
+        >
           {mode === 'prep' ? (
             <PreparationWorkspace
               prepRoute={prepRoute}
@@ -614,6 +650,14 @@ export default function App() {
               }}
               onJumpToTopic={handleFilterByTopic}
               onJumpToPrepTopic={handleJumpToPrepTopic}
+            />
+          ) : mode === 'map' ? (
+            <BangladeshMapWorkspace
+              allQuestions={allQuestions}
+              theme={theme}
+              initialLayerId={(mapLayerId as MapLayerId | null) ?? undefined}
+              onLayerChange={handleMapLayerChange}
+              onRegisterBackHandler={handleRegisterMapBack}
             />
           ) : mode === 'exam' ? (
             <ExamSimulator

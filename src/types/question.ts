@@ -107,7 +107,7 @@ export interface ArchiveMeta {
   subjects: SubjectMeta[]
 }
 
-export type StudyMode = 'prep' | 'read' | 'practice' | 'exam' | 'analytics'
+export type StudyMode = 'prep' | 'read' | 'practice' | 'exam' | 'analytics' | 'map'
 
 export type ExamTypeFilter = 'all' | 'general' | 'special' | 'medical_dental'
 

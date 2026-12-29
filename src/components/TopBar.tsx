@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Timer,
   BarChart3,
+  Map as MapIcon,
   Search,
   Sun,
   Moon,
@@ -39,6 +40,7 @@ const MODES: { id: StudyMode; label: string; shortLabel: string; icon: typeof Bo
   { id: 'practice', label: 'প্র্যাকটিস', shortLabel: 'প্র্যাকটিস', icon: CheckCircle2 },
   { id: 'exam', label: 'মডেল টেস্ট', shortLabel: 'পরীক্ষা', icon: Timer },
   { id: 'analytics', label: 'সিলেবাস', shortLabel: 'সিলেবাস', icon: BarChart3 },
+  { id: 'map', label: 'মানচিত্র', shortLabel: 'মানচিত্র', icon: MapIcon },
 ]
 
 export function TopBar({
@@ -55,7 +57,7 @@ export function TopBar({
   onApplyPendingUpdate,
 }: TopBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const hideArchiveMobileControls = mode === 'prep' || mode === 'analytics'
+  const hideArchiveMobileControls = mode === 'prep' || mode === 'analytics' || mode === 'map'
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -108,7 +110,7 @@ export function TopBar({
           </div>
 
           {/* Search input (Desktop/Tablet) */}
-          <div className="hidden md:flex flex-1 max-w-sm xl:max-w-[270px] 2xl:max-w-md items-center relative">
+          <div className="hidden md:flex flex-1 max-w-sm xl:max-w-[215px] 2xl:max-w-md items-center relative">
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--ink-muted)]" />
             <input
               ref={inputRef}
@@ -140,7 +142,7 @@ export function TopBar({
                   key={m.id}
                   type="button"
                   onClick={() => onModeChange(m.id)}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 2xl:px-2.5 py-1.5 text-xs font-semibold transition-all ${
                     active
                       ? 'bg-[var(--paper-card)] text-teal-800 shadow-sm dark:text-teal-300'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -155,7 +157,7 @@ export function TopBar({
 
           {/* Right controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {mode !== 'prep' && (
+            {mode !== 'prep' && mode !== 'map' && (
               <div className="hidden sm:flex items-center gap-1 rounded-lg border border-[var(--paper-border)] bg-[var(--paper-card)] px-2.5 py-1.5 text-xs">
                 <span className="font-mono font-bold text-teal-800 dark:text-teal-300">
                   {filteredCount.toLocaleString()}
@@ -214,7 +216,7 @@ export function TopBar({
               )}
             </div>
           )}
-          <div className="grid grid-cols-5 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-recessed)] p-1 gap-0.5 sm:gap-1">
+          <div className="grid grid-cols-6 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-recessed)] p-1 gap-0.5 sm:gap-1">
             {MODES.map((m) => {
               const Icon = m.icon
               const active = mode === m.id
@@ -223,14 +225,14 @@ export function TopBar({
                   key={m.id}
                   type="button"
                   onClick={() => onModeChange(m.id)}
-                  className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 rounded-lg px-1.5 py-1.5 text-[11px] sm:text-xs font-semibold leading-tight transition-all ${
+                  className={`flex min-w-0 flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 rounded-lg px-1 py-1.5 text-[10px] sm:text-xs font-semibold leading-tight transition-all ${
                     active
                       ? 'bg-[var(--paper-card)] text-teal-800 shadow-sm dark:text-teal-300'
                       : 'text-[var(--ink-secondary)]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="whitespace-nowrap">{m.shortLabel}</span>
+                  <span className="max-w-full truncate sm:whitespace-nowrap">{m.shortLabel}</span>
                 </button>
               )
             })}
