@@ -45,6 +45,10 @@ jobs:
       - name: Build web bundle
         run: npm run build
 
+      - name: Build OTA web bundle and manifest
+        if: github.ref == 'refs/heads/main'
+        run: python scripts/generate_ota_bundle.py --version "${GITHUB_SHA::12}"
+
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
@@ -88,6 +92,9 @@ jobs:
             Single-click offline-first Android APK for **BCS Archive** (`com.myprep.bcsarchive`).
             - 100% offline from first launch (all 6,149 BCS questions, Prep Studio modules, KaTeX math, and 603 diagrams bundled).
             - Auto-syncs new content updates when online.
-          files: BCS-Archive.apk
+          files: |
+            BCS-Archive.apk
+            web-bundle.zip
+            ota-manifest.json
           prerelease: false
           make_latest: true

@@ -2,8 +2,12 @@
 
 import {
   getNetworkStatus,
+  getOtaBundleStatus,
+  installOtaBundle,
+  isAndroidPlatform,
   isNativePlatform,
   onNetworkStatusChange,
+  resetOtaBundle,
   type NetworkStatusInfo,
 } from './nativePlatform'
 import {
@@ -40,6 +44,8 @@ export interface SyncState {
   totalFiles: number
   updatedCount: number
   pendingReload: boolean
+  pendingUiReload?: boolean
+  uiUpdateVersion?: string | null
 }
 
 export interface SyncManifestFileEntry {
@@ -77,6 +83,9 @@ export interface SyncDeps {
 
 export const DEFAULT_SYNC_BASE_URL =
   'https://raw.githubusercontent.com/foysal0322/my-prep/main/public'
+
+export const DEFAULT_OTA_MANIFEST_URL =
+  'https://github.com/foysal0322/my-prep/releases/download/latest-apk/ota-manifest.json'
 
 const SYNC_META_STORAGE_KEY = 'bcs_sync_meta_v1'
 const MANIFEST_TIMEOUT_MS = 10_000
@@ -769,13 +778,86 @@ export async function runSyncCycle(
 
 let inFlightSync: Promise<SyncState> | null = null
 
+interface OtaManifest {
+  schemaVersion: number
+  bundleVersion: string
+  minNativeVersion: number
+  sha256: string
+  size: number
+  downloadUrl: string
+}
+
+function readConfiguredOtaManifestUrl(): string {
+  try {
+    const configured =
+      typeof import.meta !== 'undefined' && import.meta.env
+        ? (import.meta.env.VITE_OTA_MANIFEST_URL as string | undefined)
+        : undefined
+    return (configured?.trim() || DEFAULT_OTA_MANIFEST_URL)
+  } catch {
+    return DEFAULT_OTA_MANIFEST_URL
+  }
+}
+
+async function checkAndStageOtaUiUpdate(): Promise<{ staged: boolean; version: string | null }> {
+  if (!isAndroidPlatform()) return { staged: false, version: null }
+  try {
+    const status = await getOtaBundleStatus()
+    if (!status) return { staged: false, version: null }
+
+    const res = await defaultFetchRemoteBytes(readConfiguredOtaManifestUrl(), MANIFEST_TIMEOUT_MS)
+    if (!res.ok) return { staged: false, version: null }
+
+    const parsed = JSON.parse(new TextDecoder().decode(res.bytes)) as Partial<OtaManifest>
+    if (
+      parsed.schemaVersion !== 1 ||
+      typeof parsed.bundleVersion !== 'string' ||
+      !parsed.bundleVersion ||
+      typeof parsed.minNativeVersion !== 'number' ||
+      typeof parsed.sha256 !== 'string' ||
+      typeof parsed.downloadUrl !== 'string'
+    ) {
+      return { staged: false, version: null }
+    }
+
+    if (status.nativeVersion < parsed.minNativeVersion) {
+      return { staged: false, version: null }
+    }
+
+    if (status.activeVersion === parsed.bundleVersion) {
+      return { staged: false, version: null }
+    }
+
+    await installOtaBundle({
+      url: parsed.downloadUrl,
+      sha256: parsed.sha256,
+      version: parsed.bundleVersion,
+    })
+
+    return { staged: true, version: parsed.bundleVersion }
+  } catch {
+    return { staged: false, version: null }
+  }
+}
+
 export function triggerManualSync(): Promise<SyncState> {
   if (inFlightSync) {
     return inFlightSync
   }
 
   const run = runSyncCycle(undefined, { mutateGlobalState: true })
-    .then(({ state }) => state)
+    .then(async ({ state }) => {
+      if (state.isOnline && (state.status === 'up-to-date' || state.status === 'updated')) {
+        const ota = await checkAndStageOtaUiUpdate()
+        if (ota.staged) {
+          updateState({
+            pendingUiReload: true,
+            uiUpdateVersion: ota.version,
+          })
+        }
+      }
+      return getSyncState()
+    })
     .finally(() => {
       inFlightSync = null
     })
@@ -809,6 +891,7 @@ export function markPendingReload(pending: boolean): void {
 
 export async function resetSyncCacheAndState(): Promise<void> {
   await clearSyncedContentCache()
+  await resetOtaBundle()
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(SYNC_META_STORAGE_KEY)
@@ -831,6 +914,8 @@ export async function resetSyncCacheAndState(): Promise<void> {
     totalFiles: 0,
     updatedCount: 0,
     pendingReload: false,
+    pendingUiReload: false,
+    uiUpdateVersion: null,
   })
 }
 

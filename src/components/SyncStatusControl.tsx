@@ -14,6 +14,7 @@ import {
   triggerManualSync,
   type SyncState,
 } from '../lib/syncManager'
+import { applyOtaBundleNow } from '../lib/nativePlatform'
 
 interface SyncStatusControlProps {
   onApplyPendingUpdate?: () => void | Promise<void>
@@ -226,6 +227,17 @@ export function SyncStatusControl({ onApplyPendingUpdate }: SyncStatusControlPro
 
           {/* Actions */}
           <div className="mt-3 flex flex-col gap-2">
+            {syncState.pendingUiReload && (
+              <button
+                type="button"
+                onClick={() => void applyOtaBundleNow()}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-amber-700"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>নতুন UI আপডেট প্রস্তুত — রিস্টার্ট করুন</span>
+              </button>
+            )}
+
             {syncState.pendingReload && onApplyPendingUpdate && (
               <button
                 type="button"

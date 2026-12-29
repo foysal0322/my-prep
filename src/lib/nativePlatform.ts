@@ -10,7 +10,22 @@ interface SystemBarsPlugin {
   setTheme(options: { dark: boolean }): Promise<void>
 }
 
+interface WebBundleStatus {
+  activeVersion: string
+  nativeVersion: number
+  pendingVerify: boolean
+}
+
+interface WebBundlePlugin {
+  getStatus(): Promise<WebBundleStatus>
+  installBundle(options: { url: string; sha256: string; version: string }): Promise<{ installed: boolean; version: string }>
+  confirmBoot(): Promise<void>
+  applyNow(): Promise<void>
+  resetToBuiltin(): Promise<void>
+}
+
 const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars')
+const WebBundle = registerPlugin<WebBundlePlugin>('WebBundle')
 
 export interface NetworkStatusInfo {
   connected: boolean
@@ -247,5 +262,45 @@ export async function shareTextFileNative(
     }
     const detail = err instanceof Error ? err.message : String(err ?? 'Unknown share error')
     return { shared: false, error: detail }
+  }
+}
+
+export async function getOtaBundleStatus(): Promise<WebBundleStatus | null> {
+  if (!isAndroidPlatform()) return null
+  try {
+    return await WebBundle.getStatus()
+  } catch {
+    return null
+  }
+}
+
+export async function installOtaBundle(options: {
+  url: string
+  sha256: string
+  version: string
+}): Promise<{ installed: boolean; version: string }> {
+  return WebBundle.installBundle(options)
+}
+
+export async function confirmOtaBoot(): Promise<void> {
+  if (!isAndroidPlatform()) return
+  try {
+    await WebBundle.confirmBoot()
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function applyOtaBundleNow(): Promise<void> {
+  if (!isAndroidPlatform()) return
+  await WebBundle.applyNow()
+}
+
+export async function resetOtaBundle(): Promise<void> {
+  if (!isAndroidPlatform()) return
+  try {
+    await WebBundle.resetToBuiltin()
+  } catch {
+    /* ignore */
   }
 }

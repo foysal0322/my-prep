@@ -15,6 +15,7 @@ import App from './App'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { hydrateStorageFromNative } from './lib/nativeStorage'
 import { initOfflineContentStore } from './lib/offlineContentStore'
+import { confirmOtaBoot } from './lib/nativePlatform'
 
 // Global error guards so unhandled async rejections never crash the WebView silently
 window.addEventListener('unhandledrejection', (event) => {
@@ -46,6 +47,8 @@ async function bootstrap() {
       </AppErrorBoundary>
     </StrictMode>
   )
+
+  void confirmOtaBoot()
 }
 
 void bootstrap()
