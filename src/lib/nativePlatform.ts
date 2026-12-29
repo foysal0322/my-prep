@@ -1,10 +1,16 @@
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { App } from '@capacitor/app'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Network } from '@capacitor/network'
 import { Share } from '@capacitor/share'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { StatusBar, Style } from '@capacitor/status-bar'
+
+interface SystemBarsPlugin {
+  setTheme(options: { dark: boolean }): Promise<void>
+}
+
+const SystemBars = registerPlugin<SystemBarsPlugin>('SystemBars')
 
 export interface NetworkStatusInfo {
   connected: boolean
@@ -109,6 +115,14 @@ export async function onNetworkStatusChange(
 
 export async function syncStatusBarTheme(theme: 'light' | 'dark'): Promise<void> {
   if (!isNativePlatform()) return
+
+  if (isAndroidPlatform()) {
+    try {
+      await SystemBars.setTheme({ dark: theme === 'dark' })
+    } catch {
+      /* Fallback to StatusBar plugin below */
+    }
+  }
 
   try {
     // Style.Dark = light text for dark backgrounds; Style.Light = dark text for light backgrounds
