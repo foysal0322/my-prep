@@ -6,6 +6,7 @@ export const MANAGED_STORAGE_KEYS: readonly string[] = [
   'bcs_archive_mistakes_v1',
   'bcs_archive_practice_v1',
   'bcs_archive_theme_v1',
+  'bcs_archive_filters_v1',
   'bcs_prep_progress_v1',
 ] as const
 

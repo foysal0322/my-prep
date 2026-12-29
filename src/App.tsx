@@ -28,7 +28,7 @@ import {
   registerAndroidBackButton,
   syncStatusBarTheme,
 } from './lib/nativePlatform'
-import { onStorageWarning } from './lib/nativeStorage'
+import { onStorageWarning, persistStorageKey } from './lib/nativeStorage'
 import { readJsonContent } from './lib/offlineContentStore'
 import { clearPrepLoaderCache } from './lib/prepLoader'
 import {
@@ -49,6 +49,57 @@ import { SyllabusAnalyticsView } from './components/SyllabusAnalyticsView'
 import { ClusterModal } from './components/ClusterModal'
 import { PreparationWorkspace } from './components/prep/PreparationWorkspace'
 
+const ARCHIVE_FILTERS_STORAGE_KEY = 'bcs_archive_filters_v1'
+
+interface SavedArchiveViewState {
+  filters: FilterState
+  page: number
+  pageSize: number
+  globalShowAnswers: boolean
+}
+
+function loadSavedArchiveViewState(): SavedArchiveViewState {
+  const fallback: SavedArchiveViewState = {
+    filters: DEFAULT_FILTERS,
+    page: 1,
+    pageSize: 20,
+    globalShowAnswers: true,
+  }
+  try {
+    if (typeof localStorage === 'undefined') return fallback
+    const raw = localStorage.getItem(ARCHIVE_FILTERS_STORAGE_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<SavedArchiveViewState> | null
+    if (!parsed || typeof parsed !== 'object') return fallback
+    const f = (parsed.filters && typeof parsed.filters === 'object' ? parsed.filters : {}) as Partial<FilterState>
+    const validPresets = new Set(['all', 'modern_35_50', 'recent_40_51', 'classic_10_34', 'special_only'])
+    const validExamTypes = new Set(['all', 'general', 'special', 'medical_dental'])
+    const validSorts = new Set(['newest', 'oldest', 'tier52_desc', 'repeat_desc', 'random'])
+    const filters: FilterState = {
+      query: typeof f.query === 'string' ? f.query : DEFAULT_FILTERS.query,
+      examSlugs: Array.isArray(f.examSlugs) ? f.examSlugs.filter((x): x is string => typeof x === 'string') : [],
+      serialPreset: validPresets.has(String(f.serialPreset)) ? (f.serialPreset as FilterState['serialPreset']) : DEFAULT_FILTERS.serialPreset,
+      examType: validExamTypes.has(String(f.examType)) ? (f.examType as FilterState['examType']) : DEFAULT_FILTERS.examType,
+      subjectSlug: typeof f.subjectSlug === 'string' ? f.subjectSlug : null,
+      topicId: typeof f.topicId === 'string' ? f.topicId : null,
+      repeatedOnly: Boolean(f.repeatedOnly),
+      tier1Only: Boolean(f.tier1Only),
+      shortcutOnly: Boolean(f.shortcutOnly),
+      imagesOnly: Boolean(f.imagesOnly),
+      bookmarkedOnly: Boolean(f.bookmarkedOnly),
+      mistakesOnly: Boolean(f.mistakesOnly),
+      sortBy: validSorts.has(String(f.sortBy)) ? (f.sortBy as FilterState['sortBy']) : DEFAULT_FILTERS.sortBy,
+      shuffleSeed: typeof f.shuffleSeed === 'number' && Number.isFinite(f.shuffleSeed) ? f.shuffleSeed : DEFAULT_FILTERS.shuffleSeed,
+    }
+    const page = typeof parsed.page === 'number' && Number.isInteger(parsed.page) && parsed.page >= 1 ? parsed.page : 1
+    const pageSize = typeof parsed.pageSize === 'number' && [10, 20, 40, 60, 100].includes(parsed.pageSize) ? parsed.pageSize : 20
+    const globalShowAnswers = typeof parsed.globalShowAnswers === 'boolean' ? parsed.globalShowAnswers : true
+    return { filters, page, pageSize, globalShowAnswers }
+  } catch {
+    return fallback
+  }
+}
+
 export default function App() {
   const [meta, setMeta] = useState<ArchiveMeta | null>(null)
   const [allQuestions, setAllQuestions] = useState<BCSQuestion[]>([])
@@ -68,13 +119,14 @@ export default function App() {
           hasExplicitHash: false,
         }
   )
+  const [initialArchiveState] = useState<SavedArchiveViewState>(() => loadSavedArchiveViewState())
   const [mode, setMode] = useState<StudyMode>(initialHash.mode)
   const [prepRoute, setPrepRoute] = useState<PrepRouteState>(initialHash.prepRoute)
-  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS)
-  const [debouncedQuery, setDebouncedQuery] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
-  const [globalShowAnswers, setGlobalShowAnswers] = useState(true)
+  const [filters, setFilters] = useState<FilterState>(initialArchiveState.filters)
+  const [debouncedQuery, setDebouncedQuery] = useState<string>(initialArchiveState.filters.query)
+  const [page, setPage] = useState<number>(initialArchiveState.page)
+  const [pageSize, setPageSize] = useState<number>(initialArchiveState.pageSize)
+  const [globalShowAnswers, setGlobalShowAnswers] = useState<boolean>(initialArchiveState.globalShowAnswers)
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   const [activeClusterId, setActiveClusterId] = useState<string | null>(null)
 
@@ -308,9 +360,23 @@ export default function App() {
     [allQuestions, effectiveFilters, bookmarks, mistakes]
   )
 
-  // Reset pagination whenever filters change
+  const prevFiltersSignatureRef = useRef<string>(JSON.stringify(effectiveFilters))
+
+  // Persist filters & pagination across web reloads and native app restarts
   useEffect(() => {
-    setPage(1)
+    persistStorageKey(
+      ARCHIVE_FILTERS_STORAGE_KEY,
+      JSON.stringify({ filters, page, pageSize, globalShowAnswers })
+    )
+  }, [filters, page, pageSize, globalShowAnswers])
+
+  // Reset pagination only when filters actually change after initial mount
+  useEffect(() => {
+    const sig = JSON.stringify(effectiveFilters)
+    if (prevFiltersSignatureRef.current !== sig) {
+      prevFiltersSignatureRef.current = sig
+      setPage(1)
+    }
   }, [effectiveFilters])
 
   const subjectNameMap = useMemo(() => {
