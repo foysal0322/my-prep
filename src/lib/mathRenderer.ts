@@ -64,6 +64,76 @@ export interface MathSegment {
   content: string
 }
 
+export type ContentBlock =
+  | { type: 'text'; content: string }
+  | { type: 'table'; headers: string[]; rows: string[][] }
+
+const TABLE_SEPARATOR_RE = /^\|(?:\s*:?-{2,}:?\s*\|)+$/
+
+function isTableRowLine(line: string): boolean {
+  const trimmed = line.trim()
+  return trimmed.length >= 3 && trimmed.startsWith('|') && trimmed.endsWith('|')
+}
+
+function splitTableCells(line: string): string[] {
+  const trimmed = line.trim()
+  const inner = trimmed.slice(1, -1)
+  return inner.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim())
+}
+
+/**
+ * Splits a string into plain/math text blocks and Markdown table blocks.
+ * Requires a `| --- |` separator row so math expressions like `|x - 3| < 5`
+ * are never mistaken for tables.
+ */
+export function parseContentBlocks(input: string): ContentBlock[] {
+  if (!input || !input.includes('|')) {
+    return input ? [{ type: 'text', content: input }] : []
+  }
+
+  const lines = input.split('\n')
+  const blocks: ContentBlock[] = []
+  let textBuffer: string[] = []
+  let i = 0
+
+  const flushText = () => {
+    if (textBuffer.length > 0) {
+      const joined = textBuffer.join('\n')
+      if (joined) blocks.push({ type: 'text', content: joined })
+      textBuffer = []
+    }
+  }
+
+  while (i < lines.length) {
+    if (
+      i + 1 < lines.length &&
+      isTableRowLine(lines[i]) &&
+      TABLE_SEPARATOR_RE.test(lines[i + 1].trim())
+    ) {
+      const headers = splitTableCells(lines[i])
+      const sepCells = splitTableCells(lines[i + 1])
+      if (headers.length >= 2 && headers.length === sepCells.length) {
+        flushText()
+        const rows: string[][] = []
+        i += 2
+        while (i < lines.length && isTableRowLine(lines[i])) {
+          const cells = splitTableCells(lines[i])
+          while (cells.length < headers.length) cells.push('')
+          rows.push(cells.slice(0, headers.length))
+          i += 1
+        }
+        blocks.push({ type: 'table', headers, rows })
+        continue
+      }
+    }
+    textBuffer.push(lines[i])
+    i += 1
+  }
+
+  flushText()
+  return blocks
+}
+
 /**
  * Splits a Bangla + English + LaTeX string into ordered text and math segments.
  * Supports: \[...\], $$...$$, \(...\), and guarded $...$ (avoiding currency like $100).
