@@ -1,0 +1,93 @@
+name: Android APK Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify sync manifest
+        run: python scripts/generate_sync_manifest.py --check
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build Debug and Release APKs
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease
+
+      - name: Report APK sizes
+        run: |
+          echo "=== Built APKs ==="
+          find android/app/build/outputs/apk -type f -name "*.apk" -exec ls -lh {} \;
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bcs-archive-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bcs-archive-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Prepare single-click APK for GitHub Release
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk BCS-Archive.apk
+
+      - name: Publish latest-apk GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: BCS Archive (Latest Android APK)
+          body: |
+            Single-click offline-first Android APK for **BCS Archive** (`com.myprep.bcsarchive`).
+            - 100% offline from first launch (all 6,149 BCS questions, Prep Studio modules, KaTeX math, and 603 diagrams bundled).
+            - Auto-syncs new content updates when online.
+          files: BCS-Archive.apk
+          prerelease: false
+          make_latest: true

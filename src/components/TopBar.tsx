@@ -9,9 +9,15 @@ import {
   Sun,
   Moon,
   SlidersHorizontal,
+  Smartphone,
   X,
 } from 'lucide-react'
 import type { StudyMode } from '../types/question'
+import { isNativePlatform } from '../lib/nativePlatform'
+import { SyncStatusControl } from './SyncStatusControl'
+
+const LATEST_APK_DOWNLOAD_URL =
+  'https://github.com/foysal0322/my-prep/releases/download/latest-apk/BCS-Archive.apk'
 
 interface TopBarProps {
   mode: StudyMode
@@ -24,6 +30,7 @@ interface TopBarProps {
   onToggleTheme: () => void
   onOpenMobileFilters: () => void
   activeFilterCount: number
+  onApplyPendingUpdate?: () => void | Promise<void>
 }
 
 const MODES: { id: StudyMode; label: string; shortLabel: string; icon: typeof BookOpen }[] = [
@@ -45,6 +52,7 @@ export function TopBar({
   onToggleTheme,
   onOpenMobileFilters,
   activeFilterCount,
+  onApplyPendingUpdate,
 }: TopBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const hideArchiveMobileControls = mode === 'prep' || mode === 'analytics'
@@ -61,7 +69,7 @@ export function TopBar({
   }, [])
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--paper-border)] bg-[var(--paper-bg)]/92 backdrop-blur-md">
+    <header className="sticky top-0 z-30 pt-safe border-b border-[var(--paper-border)] bg-[var(--paper-bg)]/92 backdrop-blur-md">
       <div className="mx-auto max-w-[1480px] px-3 sm:px-5">
         <div className="flex h-16 items-center justify-between gap-2.5 sm:gap-3">
           {/* Brand */}
@@ -146,7 +154,7 @@ export function TopBar({
           </nav>
 
           {/* Right controls */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {mode !== 'prep' && (
               <div className="hidden sm:flex items-center gap-1 rounded-lg border border-[var(--paper-border)] bg-[var(--paper-card)] px-2.5 py-1.5 text-xs">
                 <span className="font-mono font-bold text-teal-800 dark:text-teal-300">
@@ -155,6 +163,22 @@ export function TopBar({
                 <span className="text-[var(--ink-muted)]">/ {totalCount.toLocaleString()}</span>
               </div>
             )}
+            {!isNativePlatform() && (
+              <a
+                href={LATEST_APK_DOWNLOAD_URL}
+                download="BCS-Archive.apk"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-teal-700/30 bg-teal-800 px-2.5 text-xs font-semibold text-amber-50 shadow-xs transition-colors hover:bg-teal-900 dark:border-teal-400/30 dark:bg-teal-600 dark:hover:bg-teal-500"
+                aria-label="Download Android App (APK)"
+                title="অ্যান্ড্রয়েড অ্যাপ ডাউনলোড করুন (Offline APK)"
+              >
+                <Smartphone className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Download App</span>
+                <span className="sm:hidden">অ্যাপ</span>
+              </a>
+            )}
+            <SyncStatusControl onApplyPendingUpdate={onApplyPendingUpdate} />
             <button
               type="button"
               onClick={onToggleTheme}

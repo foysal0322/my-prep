@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { PracticeRecord } from '../types/question'
+import { persistStorageKey } from '../lib/nativeStorage'
 
 const KEYS = {
   bookmarks: 'bcs_archive_bookmarks_v1',
@@ -30,21 +31,15 @@ export function useStudyStorage() {
   })
 
   useEffect(() => {
-    try {
-      localStorage.setItem(KEYS.bookmarks, JSON.stringify(bookmarkList))
-    } catch { /* ignore quota */ }
+    persistStorageKey(KEYS.bookmarks, JSON.stringify(bookmarkList))
   }, [bookmarkList])
 
   useEffect(() => {
-    try {
-      localStorage.setItem(KEYS.mistakes, JSON.stringify(mistakeList))
-    } catch { /* ignore quota */ }
+    persistStorageKey(KEYS.mistakes, JSON.stringify(mistakeList))
   }, [mistakeList])
 
   useEffect(() => {
-    try {
-      localStorage.setItem(KEYS.practice, JSON.stringify(practiceMap))
-    } catch { /* ignore quota */ }
+    persistStorageKey(KEYS.practice, JSON.stringify(practiceMap))
   }, [practiceMap])
 
   useEffect(() => {
@@ -54,9 +49,7 @@ export function useStudyStorage() {
     } else {
       root.classList.remove('dark')
     }
-    try {
-      localStorage.setItem(KEYS.theme, JSON.stringify(theme))
-    } catch { /* ignore */ }
+    persistStorageKey(KEYS.theme, JSON.stringify(theme))
   }, [theme])
 
   const bookmarks = useMemo(() => new Set(bookmarkList), [bookmarkList])

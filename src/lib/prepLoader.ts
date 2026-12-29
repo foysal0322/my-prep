@@ -4,32 +4,17 @@ import type {
   PrepIndex,
   PrepSubjectBundle,
 } from '../types/prep'
+import { readJsonContent } from './offlineContentStore'
 
-const PREP_DATA_BASE = './data/prep'
+const PREP_DATA_BASE = 'data/prep'
 
 let indexPromise: Promise<PrepIndex> | null = null
 let constitutionPromise: Promise<ConstitutionArticle[]> | null = null
 let predicted52ndPromise: Promise<PrepConceptMCQ[]> | null = null
 const subjectBundleCache = new Map<string, Promise<PrepSubjectBundle>>()
 
-async function fetchJson<T>(url: string, label: string): Promise<T> {
-  let res: Response
-  try {
-    res = await fetch(url)
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : 'Network error'
-    throw new Error(`${label} লোড করা যায়নি (${url}): ${detail}`)
-  }
-
-  if (!res.ok) {
-    throw new Error(`${label} পাওয়া যায়নি (HTTP ${res.status}: ${url})`)
-  }
-
-  try {
-    return (await res.json()) as T
-  } catch {
-    throw new Error(`${label} ডেটা ফরম্যাট সঠিক নয় (${url})`)
-  }
+async function fetchJson<T>(relPath: string, label: string): Promise<T> {
+  return readJsonContent<T>(relPath, label)
 }
 
 export function loadPrepIndex(): Promise<PrepIndex> {

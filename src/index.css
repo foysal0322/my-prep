@@ -35,17 +35,33 @@
     background-color: var(--paper-bg);
     color: var(--ink-primary);
     scroll-behavior: smooth;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
     background-color: var(--paper-bg);
     color: var(--ink-primary);
     margin: 0;
+    overscroll-behavior-y: none;
+  }
+
+  button, a, [role="button"] {
+    touch-action: manipulation;
   }
 
   code, pre, .font-mono {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   }
+}
+
+/* Native safe-area inset utilities */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* Editorial utilities */

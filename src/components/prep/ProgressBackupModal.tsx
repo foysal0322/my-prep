@@ -7,11 +7,13 @@ import {
   Download,
   FileJson,
   HardDriveDownload,
+  Share2,
   Upload,
   X,
 } from 'lucide-react'
 import type { ImportProgressResult } from '../../types/prep'
 import { toBnNum } from '../../lib/prepThemes'
+import { isNativePlatform, shareTextFileNative } from '../../lib/nativePlatform'
 
 export interface ProgressBackupModalProps {
   isOpen: boolean
@@ -50,12 +52,17 @@ export function ProgressBackupModal({
 }: ProgressBackupModalProps) {
   const [rawJsonInput, setRawJsonInput] = useState('')
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null)
-  const [downloadNotice, setDownloadNotice] = useState<string | null>(null)
+  const [downloadNotice, setDownloadNotice] = useState<{
+    kind: 'success' | 'info' | 'error'
+    text: string
+  } | null>(null)
+  const [exporting, setExporting] = useState(false)
   const [copied, setCopied] = useState(false)
   const [importResult, setImportResult] = useState<ImportProgressResult | null>(
     null
   )
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const nativeApp = isNativePlatform()
 
   useEffect(() => {
     if (!isOpen) return
@@ -83,10 +90,38 @@ export function ProgressBackupModal({
 
   if (!isOpen) return null
 
-  const handleDownloadBackup = () => {
+  const handleDownloadBackup = async () => {
+    if (exporting) return
     try {
       const json = exportAllProgress()
       const fileName = `bcs-prep-backup-${getBackupDateStamp()}.json`
+
+      if (nativeApp) {
+        setExporting(true)
+        const result = await shareTextFileNative(
+          fileName,
+          json,
+          'BCS Archive Progress Backup'
+        )
+        if (result.shared) {
+          setDownloadNotice({
+            kind: 'success',
+            text: `${fileName} শেয়ার শিট সম্পন্ন হয়েছে। পছন্দের ফোল্ডার বা অ্যাপে সংরক্ষণ করুন।`,
+          })
+        } else if (result.cancelled) {
+          setDownloadNotice({
+            kind: 'info',
+            text: 'ব্যাকআপ শেয়ার বাতিল করা হয়েছে। প্রয়োজনে আবার চেষ্টা করুন বা JSON কপি করুন।',
+          })
+        } else {
+          setDownloadNotice({
+            kind: 'error',
+            text: `ব্যাকআপ শেয়ার করা যায়নি${result.error ? ` (${result.error})` : ''}। নিচের কপি বাটন ব্যবহার করুন।`,
+          })
+        }
+        return
+      }
+
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
@@ -96,9 +131,17 @@ export function ProgressBackupModal({
       anchor.click()
       document.body.removeChild(anchor)
       URL.revokeObjectURL(url)
-      setDownloadNotice(`${fileName} ডাউনলোড সম্পন্ন হয়েছে।`)
+      setDownloadNotice({
+        kind: 'success',
+        text: `${fileName} ডাউনলোড সম্পন্ন হয়েছে।`,
+      })
     } catch {
-      setDownloadNotice('ফাইল ডাউনলোড করা যায়নি; নিচের কপি বাটন ব্যবহার করুন।')
+      setDownloadNotice({
+        kind: 'error',
+        text: 'ব্যাকআপ এক্সপোর্ট করা যায়নি; নিচের কপি বাটন ব্যবহার করুন।',
+      })
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -109,7 +152,10 @@ export function ProgressBackupModal({
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2200)
     } catch {
-      setDownloadNotice('ক্লিপবোর্ডে কপি করা যায়নি। অনুগ্রহ করে ডাউনলোড বাটন ব্যবহার করুন।')
+      setDownloadNotice({
+        kind: 'error',
+        text: 'ক্লিপবোর্ডে কপি করা যায়নি। অনুগ্রহ করে ব্যাকআপ এক্সপোর্ট বাটন ব্যবহার করুন।',
+      })
     }
   }
 
@@ -242,11 +288,22 @@ export function ProgressBackupModal({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={exporting}
                 onClick={handleDownloadBackup}
-                className="inline-flex items-center gap-2 rounded-xl bg-teal-800 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-teal-900 dark:bg-teal-500 dark:text-slate-950 dark:hover:bg-teal-400"
+                className="inline-flex items-center gap-2 rounded-xl bg-teal-800 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-teal-900 disabled:opacity-50 dark:bg-teal-500 dark:text-slate-950 dark:hover:bg-teal-400"
               >
-                <Download className="h-3.5 w-3.5" />
-                <span>JSON ব্যাকআপ ডাউনলোড করুন</span>
+                {nativeApp ? (
+                  <Share2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {exporting
+                    ? 'প্রস্তুত হচ্ছে...'
+                    : nativeApp
+                      ? 'JSON ব্যাকআপ শেয়ার / সেভ করুন'
+                      : 'JSON ব্যাকআপ ডাউনলোড করুন'}
+                </span>
               </button>
               <button
                 type="button"
@@ -269,9 +326,21 @@ export function ProgressBackupModal({
               </button>
             </div>
             {downloadNotice && (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/35 dark:text-emerald-300">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                <span>{downloadNotice}</span>
+              <div
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                  downloadNotice.kind === 'error'
+                    ? 'border-rose-500/35 bg-rose-50 text-rose-800 dark:bg-rose-950/35 dark:text-rose-200'
+                    : downloadNotice.kind === 'info'
+                      ? 'border-amber-500/35 bg-amber-50 text-amber-900 dark:bg-amber-950/35 dark:text-amber-200'
+                      : 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/35 dark:text-emerald-300'
+                }`}
+              >
+                {downloadNotice.kind === 'error' ? (
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{downloadNotice.text}</span>
               </div>
             )}
           </section>

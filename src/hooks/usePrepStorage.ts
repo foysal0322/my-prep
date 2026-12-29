@@ -18,6 +18,7 @@ import type {
   TopicMiniTestBest,
 } from '../types/prep'
 import { SUBJECT_MARKS_50PLUS } from '../lib/prepThemes'
+import { persistStorageKey } from '../lib/nativeStorage'
 
 export const PREP_STORAGE_KEY = 'bcs_prep_progress_v1'
 
@@ -352,11 +353,7 @@ export function usePrepStorage() {
   const [state, setState] = useState<PrepProgressState>(() => readPrepStateFromStorage())
 
   useEffect(() => {
-    try {
-      localStorage.setItem(PREP_STORAGE_KEY, JSON.stringify(state))
-    } catch {
-      /* ignore localStorage quota errors */
-    }
+    persistStorageKey(PREP_STORAGE_KEY, JSON.stringify(state))
   }, [state])
 
   const toggleTopicComplete = useCallback((topicId: string) => {
@@ -707,11 +704,11 @@ export function usePrepStorage() {
       const cleanTheme: 'light' | 'dark' = rawArchive.theme === 'dark' ? 'dark' : 'light'
 
       try {
-        localStorage.setItem(PREP_STORAGE_KEY, JSON.stringify(cleanPrep))
-        localStorage.setItem(ARCHIVE_KEYS.bookmarks, JSON.stringify(cleanBookmarks))
-        localStorage.setItem(ARCHIVE_KEYS.mistakes, JSON.stringify(cleanMistakes))
-        localStorage.setItem(ARCHIVE_KEYS.practice, JSON.stringify(cleanPractice))
-        localStorage.setItem(ARCHIVE_KEYS.theme, JSON.stringify(cleanTheme))
+        persistStorageKey(PREP_STORAGE_KEY, JSON.stringify(cleanPrep))
+        persistStorageKey(ARCHIVE_KEYS.bookmarks, JSON.stringify(cleanBookmarks))
+        persistStorageKey(ARCHIVE_KEYS.mistakes, JSON.stringify(cleanMistakes))
+        persistStorageKey(ARCHIVE_KEYS.practice, JSON.stringify(cleanPractice))
+        persistStorageKey(ARCHIVE_KEYS.theme, JSON.stringify(cleanTheme))
       } catch {
         return { ok: false, error: 'ব্রাউজার স্টোরেজে ডেটা সংরক্ষণ করা যায়নি।' }
       }

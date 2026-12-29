@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import {
   Bookmark,
   CheckCircle2,
@@ -14,9 +14,58 @@ import {
   EyeOff,
   ZoomIn,
   X,
+  ImageOff,
 } from 'lucide-react'
 import type { BCSQuestion, PracticeRecord } from '../types/question'
+import {
+  getFallbackBundledAssetUrl,
+  resolveAssetUrl,
+} from '../lib/offlineContentStore'
 import { MathText } from './MathText'
+
+function DiagramImage({
+  rawSrc,
+  alt,
+  className,
+  loading,
+}: {
+  rawSrc: string
+  alt: string
+  className: string
+  loading?: 'lazy' | 'eager'
+}) {
+  const resolved = resolveAssetUrl(rawSrc)
+  const [currentSrc, setCurrentSrc] = useState(resolved)
+  const [triedFallback, setTriedFallback] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  if (failed) {
+    return (
+      <div className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[var(--paper-border)] bg-[var(--paper-recessed)]/80 px-3 py-2 text-xs font-medium text-[var(--ink-muted)]">
+        <ImageOff className="h-3.5 w-3.5 shrink-0" />
+        <span>ছবিটি লোড করা যায়নি</span>
+      </div>
+    )
+  }
+
+  return (
+    <img
+      src={currentSrc}
+      alt={alt}
+      loading={loading}
+      className={className}
+      onError={() => {
+        const fallback = getFallbackBundledAssetUrl(rawSrc)
+        if (!triedFallback && fallback && fallback !== currentSrc) {
+          setTriedFallback(true)
+          setCurrentSrc(fallback)
+          return
+        }
+        setFailed(true)
+      }}
+    />
+  )
+}
 
 interface QuestionCardProps {
   q: BCSQuestion
@@ -52,6 +101,15 @@ export const QuestionCard = memo(function QuestionCard({
   const [showExp, setShowExp] = useState(false)
   const [expTab, setExpTab] = useState<'detail' | 'shortcut'>(hasShortcut ? 'shortcut' : 'detail')
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!lightboxSrc) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxSrc(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [lightboxSrc])
 
   const answerVisible =
     mode === 'read' ? globalShowAnswers || localReveal : Boolean(practiceRecord)
@@ -167,13 +225,13 @@ export const QuestionCard = memo(function QuestionCard({
         <div className="mb-3.5 flex flex-wrap gap-2.5">
           {q.qImages.map((src, i) => (
             <button
-              key={i}
+              key={`${q.uid}-qimg-${i}-${src}`}
               type="button"
-              onClick={() => setLightboxSrc(`./${src}`)}
+              onClick={() => setLightboxSrc(src)}
               className="group relative overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1.5"
             >
-              <img
-                src={`./${src}`}
+              <DiagramImage
+                rawSrc={src}
                 alt={`Question diagram ${i + 1}`}
                 loading="lazy"
                 className="max-h-52 w-auto object-contain rounded-lg"
@@ -371,13 +429,13 @@ export const QuestionCard = memo(function QuestionCard({
                 <div className="flex flex-wrap gap-2.5 pt-1">
                   {q.eImages.map((src, i) => (
                     <button
-                      key={i}
+                      key={`${q.uid}-eimg-${i}-${src}`}
                       type="button"
-                      onClick={() => setLightboxSrc(`./${src}`)}
+                      onClick={() => setLightboxSrc(src)}
                       className="group relative overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1.5"
                     >
-                      <img
-                        src={`./${src}`}
+                      <DiagramImage
+                        rawSrc={src}
                         alt={`Explanation diagram ${i + 1}`}
                         loading="lazy"
                         className="max-h-56 w-auto object-contain rounded-lg"
@@ -429,6 +487,9 @@ export const QuestionCard = memo(function QuestionCard({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
           onClick={() => setLightboxSrc(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Enlarged diagram"
         >
           <div className="relative max-h-[90vh] max-w-4xl rounded-2xl bg-white p-3 shadow-2xl">
             <button
@@ -438,8 +499,9 @@ export const QuestionCard = memo(function QuestionCard({
             >
               <X className="h-4 w-4" />
             </button>
-            <img
-              src={lightboxSrc}
+            <DiagramImage
+              key={lightboxSrc}
+              rawSrc={lightboxSrc}
               alt="Enlarged diagram"
               className="max-h-[82vh] w-auto object-contain rounded-lg"
             />

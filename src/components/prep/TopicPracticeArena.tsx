@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Filter,
   Flag,
+  ImageOff,
   Layers,
   LayoutList,
   Lightbulb,
@@ -40,6 +41,10 @@ import type {
 } from '../../types/prep'
 import type { BCSQuestion, PracticeRecord } from '../../types/question'
 import { getSubjectTheme, toBnNum } from '../../lib/prepThemes'
+import {
+  getFallbackBundledAssetUrl,
+  resolveAssetUrl,
+} from '../../lib/offlineContentStore'
 import { MathText } from '../MathText'
 
 export interface TopicPracticeArenaProps {
@@ -109,13 +114,54 @@ function normalizeImgSrc(src: string): string {
   if (
     src.startsWith('http://') ||
     src.startsWith('https://') ||
-    src.startsWith('/') ||
-    src.startsWith('./') ||
     src.startsWith('data:')
   ) {
     return src
   }
-  return `./${src}`
+  return resolveAssetUrl(src)
+}
+
+function ArenaDiagramImage({
+  rawSrc,
+  alt,
+  className,
+  loading,
+}: {
+  rawSrc: string
+  alt: string
+  className: string
+  loading?: 'lazy' | 'eager'
+}) {
+  const [currentSrc, setCurrentSrc] = useState(() => normalizeImgSrc(rawSrc))
+  const [triedFallback, setTriedFallback] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  if (failed) {
+    return (
+      <div className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[var(--paper-border)] bg-[var(--paper-recessed)]/80 px-3 py-2 text-xs font-medium text-[var(--ink-muted)]">
+        <ImageOff className="h-3.5 w-3.5 shrink-0" />
+        <span>ছবিটি লোড করা যায়নি</span>
+      </div>
+    )
+  }
+
+  return (
+    <img
+      src={currentSrc}
+      alt={alt}
+      loading={loading}
+      className={className}
+      onError={() => {
+        const fallback = getFallbackBundledAssetUrl(rawSrc)
+        if (!triedFallback && fallback && fallback !== currentSrc) {
+          setTriedFallback(true)
+          setCurrentSrc(fallback)
+          return
+        }
+        setFailed(true)
+      }}
+    />
+  )
 }
 
 function isOptionCorrect(item: NormalizedPracticeItem, label: string): boolean {
@@ -248,28 +294,25 @@ const ExplanationPanel = memo(function ExplanationPanel({
 
         {item.eImages.length > 0 && (
           <div className="flex flex-wrap gap-2.5 pt-1">
-            {item.eImages.map((src, idx) => {
-              const imgUrl = normalizeImgSrc(src)
-              return (
-                <button
-                  key={`${item.uid}-eimg-${idx}`}
-                  type="button"
-                  onClick={() => onOpenLightbox(imgUrl)}
-                  className="group relative overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1.5 transition-shadow hover:shadow-md"
-                  aria-label={`ব্যাখ্যার চিত্র ${toBnNum(idx + 1)} বড় করে দেখুন`}
-                >
-                  <img
-                    src={imgUrl}
-                    alt={`ব্যাখ্যার চিত্র ${idx + 1}`}
-                    loading="lazy"
-                    className="max-h-52 w-auto max-w-full rounded-lg object-contain"
-                  />
-                  <span className="absolute bottom-2 right-2 rounded-md bg-black/70 p-1.5 text-white transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-                    <ZoomIn className="h-3.5 w-3.5" />
-                  </span>
-                </button>
-              )
-            })}
+            {item.eImages.map((src, idx) => (
+              <button
+                key={`${item.uid}-eimg-${idx}-${src}`}
+                type="button"
+                onClick={() => onOpenLightbox(src)}
+                className="group relative overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1.5 transition-shadow hover:shadow-md"
+                aria-label={`ব্যাখ্যার চিত্র ${toBnNum(idx + 1)} বড় করে দেখুন`}
+              >
+                <ArenaDiagramImage
+                  rawSrc={src}
+                  alt={`ব্যাখ্যার চিত্র ${idx + 1}`}
+                  loading="lazy"
+                  className="max-h-52 w-auto max-w-full rounded-lg object-contain"
+                />
+                <span className="absolute bottom-2 right-2 rounded-md bg-black/70 p-1.5 text-white transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            ))}
           </div>
         )}
 
@@ -479,28 +522,25 @@ const DrillQuestionCard = memo(function DrillQuestionCard({
       {/* Question Diagrams */}
       {item.qImages.length > 0 && (
         <div className="mb-3.5 flex flex-wrap gap-2.5">
-          {item.qImages.map((src, idx) => {
-            const imgUrl = normalizeImgSrc(src)
-            return (
-              <button
-                key={`${item.uid}-qimg-${idx}`}
-                type="button"
-                onClick={() => onOpenLightbox(imgUrl)}
-                className="group relative overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1.5 transition-shadow hover:shadow-md"
-                aria-label={`প্রশ্নের চিত্র ${toBnNum(idx + 1)} বড় করে দেখুন`}
-              >
-                <img
-                  src={imgUrl}
-                  alt={`প্রশ্নের চিত্র ${idx + 1}`}
-                  loading="lazy"
-                  className="max-h-52 w-auto max-w-full rounded-lg object-contain"
-                />
-                <span className="absolute bottom-2 right-2 rounded-md bg-black/70 p-1.5 text-white transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-                  <ZoomIn className="h-3.5 w-3.5" />
-                </span>
-              </button>
-            )
-          })}
+          {item.qImages.map((src, idx) => (
+            <button
+              key={`${item.uid}-qimg-${idx}-${src}`}
+              type="button"
+              onClick={() => onOpenLightbox(src)}
+              className="group relative overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1.5 transition-shadow hover:shadow-md"
+              aria-label={`প্রশ্নের চিত্র ${toBnNum(idx + 1)} বড় করে দেখুন`}
+            >
+              <ArenaDiagramImage
+                rawSrc={src}
+                alt={`প্রশ্নের চিত্র ${idx + 1}`}
+                loading="lazy"
+                className="max-h-52 w-auto max-w-full rounded-lg object-contain"
+              />
+              <span className="absolute bottom-2 right-2 rounded-md bg-black/70 p-1.5 text-white transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                <ZoomIn className="h-3.5 w-3.5" />
+              </span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -1985,26 +2025,23 @@ export function TopicPracticeArena({
 
                   {q.qImages.length > 0 && (
                     <div className="mb-4 flex flex-wrap gap-2.5">
-                      {q.qImages.map((src, i) => {
-                        const imgUrl = normalizeImgSrc(src)
-                        return (
-                          <button
-                            key={`${q.uid}-mqimg-${i}`}
-                            type="button"
-                            onClick={() => setLightboxSrc(imgUrl)}
-                            className="group relative overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1.5"
-                          >
-                            <img
-                              src={imgUrl}
-                              alt={`প্রশ্নের চিত্র ${i + 1}`}
-                              className="max-h-52 w-auto max-w-full rounded-lg object-contain"
-                            />
-                            <span className="absolute bottom-2 right-2 rounded-md bg-black/70 p-1.5 text-white">
-                              <ZoomIn className="h-3.5 w-3.5" />
-                            </span>
-                          </button>
-                        )
-                      })}
+                      {q.qImages.map((src, i) => (
+                        <button
+                          key={`${q.uid}-mqimg-${i}-${src}`}
+                          type="button"
+                          onClick={() => setLightboxSrc(src)}
+                          className="group relative overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1.5"
+                        >
+                          <ArenaDiagramImage
+                            rawSrc={src}
+                            alt={`প্রশ্নের চিত্র ${i + 1}`}
+                            className="max-h-52 w-auto max-w-full rounded-lg object-contain"
+                          />
+                          <span className="absolute bottom-2 right-2 rounded-md bg-black/70 p-1.5 text-white">
+                            <ZoomIn className="h-3.5 w-3.5" />
+                          </span>
+                        </button>
+                      ))}
                     </div>
                   )}
 
@@ -2361,24 +2398,21 @@ export function TopicPracticeArena({
 
                         {item.qImages.length > 0 && (
                           <div className="mb-3 flex flex-wrap gap-2">
-                            {item.qImages.map((src, i) => {
-                              const imgUrl = normalizeImgSrc(src)
-                              return (
-                                <button
-                                  key={`${item.uid}-rqimg-${i}`}
-                                  type="button"
-                                  onClick={() => setLightboxSrc(imgUrl)}
-                                  className="overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1"
-                                >
-                                  <img
-                                    src={imgUrl}
-                                    alt={`প্রশ্নের চিত্র ${i + 1}`}
-                                    loading="lazy"
-                                    className="max-h-44 w-auto max-w-full rounded-lg object-contain"
-                                  />
-                                </button>
-                              )
-                            })}
+                            {item.qImages.map((src, i) => (
+                              <button
+                                key={`${item.uid}-rqimg-${i}-${src}`}
+                                type="button"
+                                onClick={() => setLightboxSrc(src)}
+                                className="overflow-hidden rounded-xl border border-[var(--paper-border)] bg-white p-1"
+                              >
+                                <ArenaDiagramImage
+                                  rawSrc={src}
+                                  alt={`প্রশ্নের চিত্র ${i + 1}`}
+                                  loading="lazy"
+                                  className="max-h-44 w-auto max-w-full rounded-lg object-contain"
+                                />
+                              </button>
+                            ))}
                           </div>
                         )}
 
@@ -2474,8 +2508,9 @@ export function TopicPracticeArena({
             >
               <X className="h-5 w-5" />
             </button>
-            <img
-              src={lightboxSrc}
+            <ArenaDiagramImage
+              key={lightboxSrc}
+              rawSrc={lightboxSrc}
               alt="বড় চিত্র"
               className="max-h-[82vh] w-auto max-w-full rounded-lg object-contain"
             />

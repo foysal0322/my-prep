@@ -10,9 +10,46 @@ import {
   AlertTriangle,
   Zap,
   BookOpen,
+  ImageOff,
 } from 'lucide-react'
 import type { ArchiveMeta, BCSQuestion, ExamResultSummary } from '../types/question'
+import {
+  getFallbackBundledAssetUrl,
+  resolveAssetUrl,
+} from '../lib/offlineContentStore'
 import { MathText } from './MathText'
+
+function ExamDiagramImage({ rawSrc, alt }: { rawSrc: string; alt: string }) {
+  const [currentSrc, setCurrentSrc] = useState(() => resolveAssetUrl(rawSrc))
+  const [triedFallback, setTriedFallback] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  if (failed) {
+    return (
+      <div className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-[var(--paper-border)] bg-[var(--paper-recessed)]/80 px-3 py-2 text-xs font-medium text-[var(--ink-muted)]">
+        <ImageOff className="h-3.5 w-3.5 shrink-0" />
+        <span>ছবিটি লোড করা যায়নি</span>
+      </div>
+    )
+  }
+
+  return (
+    <img
+      src={currentSrc}
+      alt={alt}
+      className="max-h-56 rounded-xl border border-[var(--paper-border)] bg-white p-1.5 object-contain"
+      onError={() => {
+        const fallback = getFallbackBundledAssetUrl(rawSrc)
+        if (!triedFallback && fallback && fallback !== currentSrc) {
+          setTriedFallback(true)
+          setCurrentSrc(fallback)
+          return
+        }
+        setFailed(true)
+      }}
+    />
+  )
+}
 
 interface ExamSimulatorProps {
   meta: ArchiveMeta
@@ -433,11 +470,10 @@ export function ExamSimulator({
           {q.qImages.length > 0 && (
             <div className="mb-4 flex flex-wrap gap-2">
               {q.qImages.map((src, i) => (
-                <img
-                  key={i}
-                  src={`./${src}`}
+                <ExamDiagramImage
+                  key={`${q.uid}-img-${i}-${src}`}
+                  rawSrc={src}
                   alt="Diagram"
-                  className="max-h-56 rounded-xl border border-[var(--paper-border)] bg-white p-1.5 object-contain"
                 />
               ))}
             </div>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Warm amber open book emblem centered inside the 66dp adaptive safe zone -->
+    <!-- Left page -->
+    <path
+        android:fillColor="#fffbeb"
+        android:pathData="M29,36C29,34.34 30.34,33 32,33H46C49.87,33 53,36.13 53,40V73C51.1,71.1 48.5,70 45.5,70H32C30.34,70 29,68.66 29,67V36Z" />
+    <!-- Right page -->
+    <path
+        android:fillColor="#fef3c7"
+        android:pathData="M79,36C79,34.34 77.66,33 76,33H62C58.13,33 55,36.13 55,40V73C56.9,71.1 59.5,70 62.5,70H76C77.66,70 79,68.66 79,67V36Z" />
+    <!-- Center spine -->
+    <path
+        android:fillColor="#d97706"
+        android:pathData="M53,39h2v34h-2z" />
+    <!-- Left page lines (teal-800) -->
+    <path
+        android:fillColor="#115e59"
+        android:pathData="M34,42h13v2.6h-13zM34,49h13v2.6h-13zM34,56h10v2.6h-10z" />
+    <!-- Right page check / bookmark accent -->
+    <path
+        android:fillColor="#d97706"
+        android:pathData="M61,42h12v2.6h-12zM61,49h12v2.6h-12z" />
+    <!-- Ribbon bookmark at bottom right -->
+    <path
+        android:fillColor="#f59e0b"
+        android:pathData="M64,55h8v19l-4,-3l-4,3z" />
+</vector>

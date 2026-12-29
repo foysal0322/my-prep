@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Eye,
   EyeOff,
@@ -9,6 +9,8 @@ import {
   XCircle,
   Loader2,
   BookOpen,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react'
 import type { ArchiveMeta, BCSQuestion, FilterState, SortOrder, StudyMode } from './types/question'
 import type { PrepRouteState } from './types/prep'
@@ -20,6 +22,22 @@ import {
   pushAppHash,
   subscribeAppHash,
 } from './lib/hashRouter'
+import {
+  exitNativeApp,
+  hideSplashScreen,
+  registerAndroidBackButton,
+  syncStatusBarTheme,
+} from './lib/nativePlatform'
+import { onStorageWarning } from './lib/nativeStorage'
+import { readJsonContent } from './lib/offlineContentStore'
+import { clearPrepLoaderCache } from './lib/prepLoader'
+import {
+  getSyncState,
+  markPendingReload,
+  onContentUpdated,
+  resetSyncCacheAndState,
+  startSyncLifecycle,
+} from './lib/syncManager'
 import { useStudyStorage } from './hooks/useStudyStorage'
 import { usePrepStorage } from './hooks/usePrepStorage'
 import { TopBar } from './components/TopBar'
@@ -36,6 +54,10 @@ export default function App() {
   const [allQuestions, setAllQuestions] = useState<BCSQuestion[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [resettingCache, setResettingCache] = useState(false)
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+  const lastBackPressRef = useRef<number>(0)
 
   const [initialHash] = useState(() =>
     typeof window !== 'undefined'
@@ -72,6 +94,46 @@ export default function App() {
 
   const prepStorage = usePrepStorage()
 
+  const modeRef = useRef<StudyMode>(mode)
+  modeRef.current = mode
+  const prepRouteRef = useRef<PrepRouteState>(prepRoute)
+  prepRouteRef.current = prepRoute
+  const mobileFilterOpenRef = useRef<boolean>(mobileFilterOpen)
+  mobileFilterOpenRef.current = mobileFilterOpen
+  const activeClusterIdRef = useRef<string | null>(activeClusterId)
+  activeClusterIdRef.current = activeClusterId
+
+  const showToast = useCallback((message: string, durationMs = 2200) => {
+    setToastMessage(message)
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null)
+      toastTimerRef.current = null
+    }, durationMs)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [])
+
+  // Keep native Android StatusBar matched to Light/Dark theme
+  useEffect(() => {
+    void syncStatusBarTheme(theme)
+  }, [theme])
+
+  // Surface storage quota / mirroring warnings via non-blocking toast
+  useEffect(() => {
+    return onStorageWarning((msg) => {
+      showToast(msg, 3500)
+    })
+  }, [showToast])
+
   // Subscribe to browser Back/Forward & manual URL hash navigation
   useEffect(() => {
     return subscribeAppHash((parsed) => {
@@ -83,39 +145,150 @@ export default function App() {
     })
   }, [])
 
-  // Load static JSON bundle once
-  useEffect(() => {
-    let cancelled = false
-    async function loadData() {
-      try {
-        const [metaRes, qsRes] = await Promise.all([
-          fetch('./data/meta.json'),
-          fetch('./data/questions.json'),
-        ])
-        if (!metaRes.ok || !qsRes.ok) {
-          throw new Error('Failed to load static BCS archive JSON files.')
-        }
-        const [metaJson, qsJson] = (await Promise.all([
-          metaRes.json(),
-          qsRes.json(),
-        ])) as [ArchiveMeta, BCSQuestion[]]
-        if (!cancelled) {
-          setMeta(metaJson)
-          setAllQuestions(qsJson)
-          setLoading(false)
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Unknown data load error')
-          setLoading(false)
-        }
-      }
+  // Unified offline-first data loader (synced override -> bundled APK fallback)
+  const loadArchiveData = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) {
+      setLoading(true)
+      setLoadError(null)
     }
-    loadData()
-    return () => {
-      cancelled = true
+    try {
+      const [metaJson, qsJson] = await Promise.all([
+        readJsonContent<ArchiveMeta>('data/meta.json', 'বিসিএস মেটাডেটা'),
+        readJsonContent<BCSQuestion[]>('data/questions.json', 'বিসিএস প্রশ্নব্যাংক'),
+      ])
+      setMeta(metaJson)
+      setAllQuestions(qsJson)
+      setLoadError(null)
+      setLoading(false)
+      return true
+    } catch (err) {
+      if (!options?.silent) {
+        setLoadError(err instanceof Error ? err.message : 'Unknown data load error')
+        setLoading(false)
+      }
+      return false
     }
   }, [])
+
+  // Initial offline data load + hide native SplashScreen once ready
+  useEffect(() => {
+    let active = true
+    void loadArchiveData().finally(() => {
+      if (active) {
+        void hideSplashScreen()
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [loadArchiveData])
+
+  // Seamless hot-reload after background sync (never interrupts active Exam mode)
+  const applyPendingContentUpdate = useCallback(async () => {
+    clearPrepLoaderCache()
+    const ok = await loadArchiveData({ silent: true })
+    if (ok) {
+      markPendingReload(false)
+      showToast('নতুন কনটেন্ট আপডেট প্রয়োগ হয়েছে', 2600)
+    }
+  }, [loadArchiveData, showToast])
+
+  // Start background online sync lifecycle & subscribe to content updates
+  useEffect(() => {
+    const stopSync = startSyncLifecycle()
+    const unsubUpdated = onContentUpdated((updatedPaths) => {
+      if (!updatedPaths || updatedPaths.length === 0) return
+      if (modeRef.current === 'exam') {
+        markPendingReload(true)
+        return
+      }
+      void applyPendingContentUpdate()
+    })
+    return () => {
+      unsubUpdated()
+      stopSync()
+    }
+  }, [applyPendingContentUpdate])
+
+  // Auto-apply deferred content update as soon as user leaves Exam mode
+  useEffect(() => {
+    if (mode !== 'exam' && getSyncState().pendingReload) {
+      void applyPendingContentUpdate()
+    }
+  }, [mode, applyPendingContentUpdate])
+
+  // Native Android hardware Back button handling
+  useEffect(() => {
+    let cleanup: (() => void) | null = null
+    let disposed = false
+
+    void registerAndroidBackButton(() => {
+      if (activeClusterIdRef.current) {
+        setActiveClusterId(null)
+        return true
+      }
+
+      if (mobileFilterOpenRef.current) {
+        setMobileFilterOpen(false)
+        return true
+      }
+
+      const openDialog = document.querySelector('[role="dialog"]')
+      if (openDialog) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        return true
+      }
+
+      const currentMode = modeRef.current
+      const currentPrep = prepRouteRef.current
+      if (currentMode === 'prep' && (currentPrep.topicId || currentPrep.subjectSlug)) {
+        const nextRoute: PrepRouteState = currentPrep.topicId
+          ? { subjectSlug: currentPrep.subjectSlug, topicId: null, tab: 'learn' }
+          : { ...DEFAULT_PREP_ROUTE }
+        setPrepRoute(nextRoute)
+        pushAppHash('prep', nextRoute, { replace: true })
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        return true
+      }
+
+      if (currentMode !== 'read') {
+        setMode('read')
+        pushAppHash('read', DEFAULT_PREP_ROUTE, { replace: true })
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        return true
+      }
+
+      const now = Date.now()
+      if (now - lastBackPressRef.current <= 2000) {
+        void exitNativeApp()
+        return true
+      }
+
+      lastBackPressRef.current = now
+      showToast('বের হতে আবার ব্যাক চাপুন', 2000)
+      return true
+    }).then((unsub) => {
+      if (disposed) unsub()
+      else cleanup = unsub
+    })
+
+    return () => {
+      disposed = true
+      cleanup?.()
+    }
+  }, [showToast])
+
+  const handleResetSyncCacheAndRetry = useCallback(async () => {
+    if (resettingCache) return
+    setResettingCache(true)
+    try {
+      await resetSyncCacheAndState()
+      clearPrepLoaderCache()
+      await loadArchiveData()
+    } finally {
+      setResettingCache(false)
+    }
+  }, [loadArchiveData, resettingCache])
 
   // Debounce search text for smooth 60fps typing
   useEffect(() => {
@@ -260,10 +433,39 @@ export default function App() {
 
   if (loadError || !meta) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--paper-bg)] p-6">
-        <div className="editorial-card max-w-md rounded-2xl p-6 text-center">
-          <div className="text-base font-bold text-rose-700">ডেটা লোড করা যায়নি</div>
-          <p className="mt-2 text-xs text-[var(--ink-secondary)]">{loadError}</p>
+      <div className="flex min-h-screen items-center justify-center bg-[var(--paper-bg)] p-6 pt-safe pb-safe">
+        <div className="editorial-card w-full max-w-md rounded-2xl p-6 text-center shadow-sm">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
+            <AlertTriangle className="h-5 w-5" />
+          </div>
+          <div className="text-base font-bold text-rose-700 dark:text-rose-300">
+            ডেটা লোড করা যায়নি
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
+            {loadError || 'প্রশ্নব্যাংক ডেটা পড়া সম্ভব হয়নি।'}
+          </p>
+          <p className="mt-2 text-[11px] text-[var(--ink-muted)]">
+            সিঙ্ক ক্যাশ রিসেট করলেও আপনার বুকমার্ক ও পড়ার অগ্রগতি অক্ষত থাকবে।
+          </p>
+          <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
+            <button
+              type="button"
+              onClick={() => void loadArchiveData()}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-teal-900 dark:bg-teal-600 dark:hover:bg-teal-500"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>পুনরায় চেষ্টা করুন</span>
+            </button>
+            <button
+              type="button"
+              disabled={resettingCache}
+              onClick={() => void handleResetSyncCacheAndRetry()}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-recessed)] px-4 py-2.5 text-xs font-bold text-[var(--ink-primary)] hover:bg-[var(--paper-border)]/60 disabled:opacity-50"
+            >
+              <RotateCcw className={`h-3.5 w-3.5 ${resettingCache ? 'animate-spin' : ''}`} />
+              <span>{resettingCache ? 'রিসেট হচ্ছে...' : 'সিঙ্ক ক্যাশ রিসেট করুন'}</span>
+            </button>
+          </div>
         </div>
       </div>
     )
@@ -272,7 +474,7 @@ export default function App() {
   const activeFilterCount = countActiveFilters(filters)
 
   return (
-    <div className="min-h-screen bg-[var(--paper-bg)] text-[var(--ink-primary)]">
+    <div className="min-h-screen bg-[var(--paper-bg)] text-[var(--ink-primary)] pb-safe">
       <TopBar
         mode={mode}
         onModeChange={handleModeChange}
@@ -284,6 +486,7 @@ export default function App() {
         onToggleTheme={toggleTheme}
         onOpenMobileFilters={() => setMobileFilterOpen(true)}
         activeFilterCount={activeFilterCount}
+        onApplyPendingUpdate={applyPendingContentUpdate}
       />
 
       <div className="mx-auto flex max-w-[1480px]">
@@ -523,6 +726,18 @@ export default function App() {
         allQuestions={allQuestions}
         onClose={() => setActiveClusterId(null)}
       />
+
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 pb-safe"
+        >
+          <div className="rounded-full bg-stone-900/92 px-4 py-2 text-xs font-semibold text-amber-50 shadow-lg backdrop-blur-xs dark:bg-stone-100/95 dark:text-stone-950">
+            {toastMessage}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
