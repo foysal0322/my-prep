@@ -28,6 +28,7 @@ EXAMS_INDEX = ROOT_DIR / "data" / "exams_index.json"
 FORECAST_52 = ROOT_DIR / "predictions" / "52nd_bcs_topic_forecast.json"
 SRC_IMAGES = ROOT_DIR / "data" / "images"
 CACHE_DB = Path(__file__).resolve().parent / "enrichment_cache.sqlite"
+TOPIC_CACHE_DB = Path(__file__).resolve().parent / "topic_classification_cache.sqlite"
 
 PUBLIC_DATA_DIR = WEB_DIR / "public" / "data"
 PUBLIC_IMAGES_DIR = WEB_DIR / "public" / "images"
@@ -65,6 +66,17 @@ def load_enrichment_map(db_path: Path) -> dict[str, tuple[str, dict[str, Any]]]:
                 out[uid] = (kind, json.loads(pjson))
             except Exception:
                 continue
+    return out
+
+
+def load_gemini_topic_map(db_path: Path) -> dict[str, tuple[str, str]]:
+    if not db_path.exists():
+        return {}
+    out: dict[str, tuple[str, str]] = {}
+    with sqlite3.connect(str(db_path), timeout=30.0) as conn:
+        rows = conn.execute("SELECT uid, subject_slug, topic_id FROM topic_labels").fetchall()
+        for uid, subj, tid in rows:
+            out[uid] = (subj, tid)
     return out
 
 
@@ -108,10 +120,16 @@ def main() -> None:
     fc52_map = {t["topic_id"]: t for t in fc52.get("topics", [])}
     enrich_map = load_enrichment_map(CACHE_DB)
 
-    # Classify all 6,149 questions into crisp individual atomic BCS syllabus sub-topics!
+    # Load Gemini precision (subject_slug, individual_topic_id) labels first, fallback to regex+dense
+    gemini_topics = load_gemini_topic_map(TOPIC_CACHE_DB)
+    spec_by_id = {s.sub_id: s for s in SUBTOPIC_SPECS}
     sub_clf = IndividualSubTopicClassifier()
-    subtopic_map = sub_clf.classify_all(raw_qs, enrich_map)
-    print(f"[Individual Topics] Classified {len(subtopic_map):,}/{len(raw_qs):,} Qs into {len({s.sub_id for s in subtopic_map.values()})} individual topics")
+    missing_for_fallback = [q for q in raw_qs if q_uid(q) not in gemini_topics]
+    fallback_subtopic_map = sub_clf.classify_all(missing_for_fallback, enrich_map) if missing_for_fallback else {}
+    print(
+        f"[Individual Topics] Gemini precision labels={len(gemini_topics):,}/{len(raw_qs):,} "
+        f"| fallback={len(fallback_subtopic_map):,}"
+    )
 
     # Sort exams cleanly (newest BCS first: 51st -> 10th)
     exam_meta_map: dict[str, dict[str, Any]] = {}
@@ -150,11 +168,18 @@ def main() -> None:
 
     for q in raw_qs:
         uid = q_uid(q)
-        subj = q.get("subject_slug") or "BANGLADESH-AFFAIRS"
         macro_tid = q.get("topic_id") or ""
-        sub_spec = subtopic_map.get(uid)
-        tid = sub_spec.sub_id if sub_spec else macro_tid
-        chapter = sub_spec.name if sub_spec else (q.get("chapter") or "")
+        g_pair = gemini_topics.get(uid)
+        if g_pair and g_pair[1] in spec_by_id:
+            sub_spec = spec_by_id[g_pair[1]]
+            subj = sub_spec.subject_slug
+            tid = sub_spec.sub_id
+            chapter = sub_spec.name
+        else:
+            subj = q.get("subject_slug") or "BANGLADESH-AFFAIRS"
+            sub_spec = fallback_subtopic_map.get(uid)
+            tid = sub_spec.sub_id if sub_spec else macro_tid
+            chapter = sub_spec.name if sub_spec else (q.get("chapter") or "")
         micro = q.get("chapter") or ""
         subj_counts[subj] += 1
         if tid:
@@ -295,14 +320,27 @@ def main() -> None:
             }
         )
 
-    # Preserve syllabus logical order from SUBTOPIC_SPECS (while keeping count > 0)
+    # Preserve all 165 syllabus specs in logical order (keeping 0-count topics like ELIT_OLD_MID for prep hub parity)
+    for spec in SUBTOPIC_SPECS:
+        if spec.sub_id not in topic_meta_collector:
+            topic_meta_collector[spec.sub_id] = {
+                "topicId": spec.sub_id,
+                "subjectSlug": spec.subject_slug,
+                "chapter": spec.name,
+                "microTopic": spec.name,
+                "predicted52Marks": 0.0,
+                "appearanceProb52": 0.0,
+                "tier52": 3,
+                "isDynamic": False,
+                "repeatRate": 0.0,
+            }
     spec_order = {s.sub_id: idx for idx, s in enumerate(SUBTOPIC_SPECS)}
     subjects_out = []
     for slug, name_bn, name_en, off_marks, is_core in SUBJECT_META_ORDER:
         s_topics = [
             {**t, "questionCount": topic_counts[t["topicId"]]}
             for t in topic_meta_collector.values()
-            if t["subjectSlug"] == slug and topic_counts[t["topicId"]] > 0
+            if t["subjectSlug"] == slug
         ]
         s_topics.sort(key=lambda x: spec_order.get(x["topicId"], 9999))
         subjects_out.append(
